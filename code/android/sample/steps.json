@@ -1,0 +1,8 @@
+[
+  {"tap":"Split bill"},
+  {"expect":"$ 42.00"},
+  {"tap":"-"},
+  {"tap":"-"},
+  {"expect":"0"},
+  {"tap":"Split bill"}
+]

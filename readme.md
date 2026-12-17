@@ -1,62 +1,75 @@
-# CrashLens · 命令行软件动态测试平台
+# CrashLens · Android 软件自动化测试平台
 
-给出待测软件目录，CrashLens 会为每份输入启动一个独立进程，记录退出状态、耗时和错误现场。一次崩溃不会打断后续用例。运行后可以打开 HTML 报告，或用 JSON 继续分析。
+输入包含 Android 安装包的目录，平台自动识别包名和启动页，在模拟器中安装、启动应用，执行界面操作，记录截图并从 Android 崩溃日志中提取目标应用的异常栈。提供本地图形界面和命令行两种入口。
 
-[观看 22 秒终端录像](video/demo.mp4) · [终端回放源文件](video/demo.cast) · [项目对话与调试记录](prompt/conversation.md)
+[查看 Android 实测录像](video/android.mp4) · [示例 APK](code/android/sample/SplitBill.apk) · [操作脚本](code/android/sample/steps.json) · [开发对话](prompt/conversation.md)
 
-## 运行示例
+## 快速运行
 
-在 macOS 或 Linux 上使用 Python 3.9 及以上版本，无需安装第三方包。进入仓库根目录，运行以下命令。
+需要 Python 3.9+、Android SDK Platform-Tools（adb）、Build-Tools（aapt）和一台已解锁的 Android 模拟器。已在 Apple Silicon、Android 11 API 30、720 × 1280 环境中测试。平台使用 Python 标准库，无需 pip 安装依赖。
 
-```sh
-python3 code/crashlens.py code/demo
-```
+1. macOS 上可双击仓库根目录的 `Start.command` 或运行 `bash Start.command`。如果没有已连接的模拟器，启动器会尝试打开本机名为 `CrashLens_API30` 的虚拟设备。其他电脑请先通过 Android Studio 的 Device Manager 启动专用模拟器，并配置 `ANDROID_HOME` 或将 adb、aapt 加入 PATH。
+2. 浏览器打开后，保留默认目录 `code/android/sample`，点击「开始测试」。如果没有自动打开，请访问终端打印的本地地址。
+3. 约 20 秒后点击「打开图文报告」。查看最后一次点击、异常栈和操作前后的截图。按 Ctrl+C 关闭本地服务。
 
-终端最后会打印本次报告的路径。用浏览器打开对应的 `reports/run-…/index.html`，展开用例可查看标准输出、错误栈和原始输入。同目录的 `report.json` 记录每个用例的返回值、耗时、分组和输入文件名。每次运行单独建目录，保留之前的结果。
-
-演示程序从标准输入读取成绩，计算平均值。它特意保留了两个输入处理缺陷。运行结果为 **5 个用例，2 次正常退出，3 次崩溃，2 组崩溃特征**。
-
-| 用例 | 实际行为 | 原因与建议 |
-| --- | --- | --- |
-| 01-normal、02-single | 分别输出 80.0、100.0 | 正常完成 |
-| 03-empty、05-spaces | #1 ZeroDivisionError | 分割后没有成绩，分母为 0。计算前应检查列表是否为空 |
-| 04-text | #2 ValueError | 直接将 absent 转为浮点数失败。应提示无效字段并有序退出 |
-
-在仓库根目录分别复现两类错误，可看到对应的源代码行和异常消息。
+也可在仓库根目录使用命令行。
 
 ```sh
-python3 code/demo/main.py < code/demo/cases/03-empty.txt
-python3 code/demo/main.py < code/demo/cases/04-text.txt
+python3 code/android/dashboard.py
+# 或直接执行一次测试
+python3 code/android/runner.py code/android/sample
 ```
 
-## 测试自己的程序
+## 实测案例 · SplitBill 分账器
 
-1. 将已能独立运行的命令行程序放在待测目录。平台依次寻找 `main.py`、`main`、`run`，也可以用 `--entry` 指定目录内的入口。Python 文件由当前解释器运行，其他入口需具有执行权限。
-2. 在待测目录下建立 `cases/`，每个普通文件代表一次标准输入。平台按文件名排序，跳过隐藏文件，不递归。没有该目录时默认运行一次空输入。指定的用例目录为空或不存在时会报错。
-3. 按需修改以下示例中的路径。入口相对于待测目录，其他命令行路径相对于调用时的工作目录。
+[SplitBill](code/android/sample/MainActivity.java) 是独立的 Android 教学应用，故意保留人数下限检查缺失的缺陷。测试由平台操作真实的 Android 界面，应用本身没有嵌入测试逻辑。
 
-```sh
-python3 code/crashlens.py ./myapp --entry bin/main --cases ./samples --timeout 3 --out ./reports
-```
-
-| 状态 | 判断依据 |
+| 操作 | 观察结果 |
 | --- | --- |
-| PASS | 正常退出，未检查计算结果是否符合预期 |
-| CRASH | 收到 SIGSEGV、SIGABRT、SIGBUS、SIGILL、SIGFPE 或 SIGTRAP，或 Python 非零退出且标准错误含未捕获异常回溯标记 |
-| EXIT | 其他非零退出，例如程序主动拒绝非法参数 |
-| SIGNAL | 被其他信号终止，例如 SIGTERM |
-| TIMEOUT | 超过每例时限，默认 2 秒，平台终止该进程组 |
+| 保持金额 84.00 和人数 2，点击 Split bill | 每人 42.00 美元，界面断言通过 |
+| 连续点击两次减号 | 人数显示为 0，应用允许了无效输入 |
+| 再次点击 Split bill | 应用退出，捕获到 java.lang.ArithmeticException，详情为 divide by zero |
 
-平台退出码为 0 表示全部通过，1 表示存在未通过的用例，2 表示配置或执行出错。演示预期返回 1。用 `python3 code/test_crashlens.py -v` 运行平台自身的 7 项回归测试。
+[MainActivity.java 第 58 行](code/android/sample/MainActivity.java#L58) 用总金额的美分数直接除以人数。修复时应在人数为 1 时禁用减号，并在计算前拒绝非正人数。可保留正常计算步骤，增加「人数下限保持为 1」的断言验证修复。
 
-## 适用范围
+## 更换待测软件
 
-仅测试可信、获授权、读取标准输入的本地程序。平台会在目标目录直接运行入口，没有沙箱，目标程序可以修改文件。请控制输入和输出规模，报告对每个输出流仅保留末尾 16 KiB，原始输入按字节保存。分享报告前请检查路径和数据。
+准备一个目录，只放一份可独立安装且带启动页的 `.apk`。可选的 `steps.json` 与 APK 同级。将目录路径填入页面，或执行以下命令。多个模拟器同时连接时需指定序列号。
 
-Python 异常按异常类型和最后一个栈帧分组，原生崩溃通常按信号分组。分组用于辅助排查，同一组可能包含不同原因。自行捕获的异常、缺少标准回溯的错误或只产生错误结果的程序需要人工核对。
+```sh
+python3 code/android/runner.py ./myapp --serial emulator-5554 --out ./reports
+```
 
-录像由真实终端会话转制，省略了终端启动提示和本机目录前缀。可用 `asciinema play video/demo.cast` 回放。
+没有脚本时只检查安装和启动。脚本为 JSON 数组，例如以下两步可单独验证分账的正常路径。
 
-## 许可
+```json
+[{"tap":"Split bill"}, {"expect":"$ 42.00"}]
+```
+
+| 动作 | 参数与用途 |
+| --- | --- |
+| tap | 按界面文字、完整资源 ID 或内容描述匹配首个控件，点击中心 |
+| expect | 检查上述标识是否出现在当前应用的 UI 层级中 |
+| text | 向已聚焦的输入框输入英文字母、数字或小数点，最多 80 个字符 |
+| key | BACK、ENTER 或 DEL |
+| swipe | up 或 down |
+
+每次运行生成独立的 `reports/android-…/`，内含 index.html、report.json 和每步 PNG 截图。脚本按顺序执行，首次发现崩溃或操作错误时停止。用例开始时读取设备时间，仅匹配该时间之后且属于目标包或其子进程的 crash 缓冲区日志。
+
+| 状态 | 含义 |
+| --- | --- |
+| PASS | 执行完成，在观察时间内未检测到崩溃 |
+| CRASH | 捕获到目标进程的 Java 异常或带包名的原生崩溃记录 |
+| EXIT | 目标主进程已退出，未匹配到崩溃栈 |
+| FAILED | 控件找不到、断言失败、失去焦点或设备命令失败 |
+
+命令行退出码 0 表示通过，1 表示测试未通过，2 表示准备或运行环境出错。示例触发崩溃时预期返回 1。平台不会自动发现所有缺陷，暂不判定 ANR，无法直接定位不暴露 UI 层级的自绘控件。
+
+## 开发与复测
+
+- 运行 `python3 -B code/android/test_runner.py -v` 检查包名过滤、子进程、原生日志、控件匹配与输入限制。
+- 示例已附签名 APK。如需重新构建，准备 JDK、Android SDK Platform 35 和 Build-Tools 35.0.0，设置 JAVA_HOME 和 ANDROID_HOME 后运行 `bash code/android/sample/build.sh`。每次构建使用新的临时演示签名，请使用干净的测试模拟器以免签名冲突。
+- 仅在专用模拟器中测试获授权的应用。平台使用 adb install -r 安装或更新应用并重启目标进程，不会主动清除应用数据。测试操作可能改变应用数据，报告可能含屏幕上的个人信息。
+- 初版命令行测试工具、样例和历史录像保留在 code/crashlens.py、code/demo 与 video/demo.mp4 中。Android 版入口位于 code/android。
 
 [MIT License](LICENSE)
